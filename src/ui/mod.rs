@@ -4,6 +4,7 @@
 //! Java fixture. The "driver" argument is the `$driver` object returned by
 //! `initialize`.
 
+mod bridge;
 mod selector;
 mod session;
 
@@ -20,8 +21,10 @@ use rust_slim::{
 };
 
 use crate::runtime::block_on;
+use bridge::RemoteDriver;
 pub use selector::selector;
 use selector::{css_quoted_attribute_value, require_safe_css_attribute_name};
+use serde_json::json;
 pub use session::{DialogAction, Session};
 
 thread_local! {
@@ -38,6 +41,42 @@ fn session(driver: &SlimObject) -> Result<&Session, String> {
             driver.display_value()
         )
     })
+}
+
+fn remote(driver: &SlimObject) -> Option<&RemoteDriver> {
+    driver.downcast_ref::<RemoteDriver>()
+}
+
+fn remote_unit(
+    driver: &SlimObject,
+    method: &str,
+    args: serde_json::Value,
+) -> Option<Result<(), String>> {
+    remote(driver).map(|remote| remote.call_unit(method, args))
+}
+
+fn remote_string(
+    driver: &SlimObject,
+    method: &str,
+    args: serde_json::Value,
+) -> Option<Result<String, String>> {
+    remote(driver).map(|remote| remote.call_string(method, args))
+}
+
+fn remote_bool(
+    driver: &SlimObject,
+    method: &str,
+    args: serde_json::Value,
+) -> Option<Result<bool, String>> {
+    remote(driver).map(|remote| remote.call_bool(method, args))
+}
+
+thread_local! {
+    static REMOTE: RefCell<Option<RemoteDriver>> = const { RefCell::new(None) };
+}
+
+fn active_remote() -> Option<RemoteDriver> {
+    REMOTE.with(|remote| remote.borrow().clone())
 }
 
 fn err(error: impl std::fmt::Display) -> String {
@@ -94,6 +133,15 @@ impl UiCore {
 
     /// Starts a browser and returns the `$driver` object.
     pub fn initialize(&self, browser: String, locale: String) -> Result<SlimObject, String> {
+        if let Some(remote) = RemoteDriver::from_env() {
+            remote.call_unit(
+                "initialize",
+                json!({ "browser": browser, "locale": locale }),
+            )?;
+            REMOTE.with(|current| *current.borrow_mut() = Some(remote.clone()));
+            return Ok(SlimObject::new(remote, format!("driver({browser})")));
+        }
+        REMOTE.with(|current| *current.borrow_mut() = None);
         let session = Session::start(&browser, &locale)?;
         Ok(SlimObject::new(session, format!("driver({browser})")))
     }
@@ -112,11 +160,23 @@ impl UiCore {
             base.clone()
         });
         tracing::info!("Setting URL: {url}");
+        if let Some(result) = remote_unit(&driver, "launchBrowser", json!({ "url": url })) {
+            return result;
+        }
         let page = &session(&driver)?.page;
         block_on(page.goto(&url, None)).map(|_| ()).map_err(err)
     }
 
     pub fn close_browser(&self, driver: SlimObject) {
+        if remote(&driver).is_some() {
+            if let Some(Err(e)) = remote_unit(&driver, "closeBrowser", json!({})) {
+                tracing::error!("Error in closing browser: {e}");
+            } else {
+                tracing::info!("Closing browser.");
+            }
+            REMOTE.with(|current| *current.borrow_mut() = None);
+            return;
+        }
         match session(&driver).and_then(Session::close) {
             Ok(()) => tracing::info!("Closing browser."),
             Err(e) => tracing::error!("Error in closing browser: {e}"),
@@ -135,6 +195,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "click",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.click(None)).map_err(err)
     }
 
@@ -144,6 +211,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "clickAll",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         let all = locator(&element_identifier, &find_by, &driver)?;
         block_on(async {
             for i in 0..all.count().await.map_err(err)? {
@@ -160,6 +234,13 @@ impl UiCore {
         index: i32,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "clickByIndex",
+            json!({ "identifier": element_identifier, "findBy": find_by, "index": index }),
+        ) {
+            return result;
+        }
         block_on(
             locator(&element_identifier, &find_by, &driver)?
                 .nth(index)
@@ -174,6 +255,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "mouseHover",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.hover(None)).map_err(err)
     }
 
@@ -183,6 +271,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "mouseClick",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         let element = first(&element_identifier, &find_by, &driver)?;
         block_on(async {
             element.hover(None).await.map_err(err)?;
@@ -199,6 +294,13 @@ impl UiCore {
         text: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "sendKeys",
+            json!({ "identifier": element_identifier, "findBy": find_by, "text": text }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.fill(&text, None)).map_err(err)
     }
 
@@ -210,10 +312,20 @@ impl UiCore {
         key: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "sendControlKey",
+            json!({ "identifier": element_identifier, "findBy": find_by, "key": key }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.press(&key, None)).map_err(err)
     }
 
     pub fn press_key(&self, key: String, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "pressKey", json!({ "key": key })) {
+            return result;
+        }
         let page = &session(&driver)?.page;
         block_on(page.keyboard().press(&key, None)).map_err(err)
     }
@@ -224,6 +336,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "clearValue",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.clear(None)).map_err(err)
     }
 
@@ -234,6 +353,13 @@ impl UiCore {
         value: String,
         driver: SlimObject,
     ) -> Result<bool, String> {
+        if let Some(result) = remote_bool(
+            &driver,
+            "selectDropdownValue",
+            json!({ "identifier": element_identifier, "findBy": find_by, "value": value }),
+        ) {
+            return result;
+        }
         let select = first(&element_identifier, &find_by, &driver)?;
         match block_on(select.select_option(SelectOption::Label(value.clone()), None)) {
             Ok(_) => Ok(true),
@@ -251,6 +377,13 @@ impl UiCore {
         index: usize,
         driver: SlimObject,
     ) -> Result<bool, String> {
+        if let Some(result) = remote_bool(
+            &driver,
+            "selectDropdownValueByIndex",
+            json!({ "identifier": element_identifier, "findBy": find_by, "index": index }),
+        ) {
+            return result;
+        }
         let select = first(&element_identifier, &find_by, &driver)?;
         match block_on(select.select_option(SelectOption::Index(index), None)) {
             Ok(_) => Ok(true),
@@ -269,6 +402,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<String, String> {
+        if let Some(result) = remote_string(
+            &driver,
+            "getText",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.inner_text()).map_err(err)
     }
 
@@ -278,6 +418,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<String, String> {
+        if let Some(result) = remote_string(
+            &driver,
+            "getValue",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.input_value(None)).map_err(err)
     }
 
@@ -287,6 +434,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<String, String> {
+        if let Some(result) = remote_string(
+            &driver,
+            "getValues",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         let texts = block_on(locator(&element_identifier, &find_by, &driver)?.all_inner_texts())
             .map_err(err)?;
         Ok(texts.join(","))
@@ -298,6 +452,15 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<usize, String> {
+        if let Some(remote) = remote(&driver) {
+            return remote
+                .call_string(
+                    "getCountOfElements",
+                    json!({ "identifier": element_identifier, "findBy": find_by }),
+                )?
+                .parse()
+                .map_err(|error| format!("Invalid count: {error}"));
+        }
         block_on(locator(&element_identifier, &find_by, &driver)?.count()).map_err(err)
     }
 
@@ -308,6 +471,13 @@ impl UiCore {
         attribute: String,
         driver: SlimObject,
     ) -> Result<Option<String>, String> {
+        if let Some(remote) = remote(&driver) {
+            let value = remote.call(
+                "getElementAttribute",
+                json!({ "identifier": element_identifier, "findBy": find_by, "attribute": attribute }),
+            )?;
+            return Ok(value.as_str().map(str::to_string));
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.get_attribute(&attribute))
             .map_err(err)
     }
@@ -319,6 +489,13 @@ impl UiCore {
         element: String,
         driver: SlimObject,
     ) -> Result<String, String> {
+        if let Some(result) = remote_string(
+            &driver,
+            "innerHtmlCode",
+            json!({ "element": element, "findBy": find_by }),
+        ) {
+            return result;
+        }
         block_on(first(&element, &find_by, &driver)?.inner_html()).map_err(err)
     }
 
@@ -329,12 +506,22 @@ impl UiCore {
         separator: String,
         driver: SlimObject,
     ) -> Result<String, String> {
+        if let Some(result) = remote_string(
+            &driver,
+            "getListContentsByIdentifier",
+            json!({ "identifier": element_identifier, "findBy": find_by, "separator": separator }),
+        ) {
+            return result;
+        }
         let texts = block_on(locator(&element_identifier, &find_by, &driver)?.all_inner_texts())
             .map_err(err)?;
         Ok(texts.join(&separator))
     }
 
     pub fn get_page_title(&self, driver: SlimObject) -> Result<String, String> {
+        if let Some(result) = remote_string(&driver, "getPageTitle", json!({})) {
+            return result;
+        }
         block_on(session(&driver)?.page.title()).map_err(err)
     }
 
@@ -343,6 +530,9 @@ impl UiCore {
     }
 
     pub fn current_url(&self, driver: SlimObject) -> Result<String, String> {
+        if let Some(result) = remote_string(&driver, "currentUrl", json!({})) {
+            return result;
+        }
         Ok(session(&driver)?.page.url())
     }
 
@@ -352,6 +542,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<bool, String> {
+        if let Some(result) = remote_bool(
+            &driver,
+            "isElementPresent",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         Ok(block_on(locator(&element_identifier, &find_by, &driver)?.count()).map_err(err)? > 0)
     }
 
@@ -361,6 +558,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<String, String> {
+        if let Some(result) = remote_string(
+            &driver,
+            "isElementDisplayed",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.is_visible())
             .map(|v| v.to_string())
             .map_err(err)
@@ -372,6 +576,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<String, String> {
+        if let Some(result) = remote_string(
+            &driver,
+            "isElementEnabled",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.is_enabled())
             .map(|v| v.to_string())
             .map_err(err)
@@ -383,6 +594,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<String, String> {
+        if let Some(result) = remote_string(
+            &driver,
+            "isElementSelected",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         block_on(first(&element_identifier, &find_by, &driver)?.is_checked())
             .map(|v| v.to_string())
             .map_err(err)
@@ -393,6 +611,9 @@ impl UiCore {
     /// `accept` (default) or `dismiss`: how the next dialogs are answered.
     /// Call it before the action that opens the dialog.
     pub fn set_dialog_action(&self, action: String, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "setDialogAction", json!({ "action": action })) {
+            return result;
+        }
         let action = match action.to_lowercase().as_str() {
             "accept" => DialogAction::Accept,
             "dismiss" => DialogAction::Dismiss,
@@ -404,10 +625,16 @@ impl UiCore {
 
     /// True when a dialog opened since the last accept/dismiss/promptAlert.
     pub fn is_alert_present(&self, driver: SlimObject) -> Result<bool, String> {
+        if let Some(result) = remote_bool(&driver, "isAlertPresent", json!({})) {
+            return result;
+        }
         Ok(session(&driver)?.dialogs().last_message.is_some())
     }
 
     pub fn get_popup_message(&self, driver: SlimObject) -> Result<String, String> {
+        if let Some(result) = remote_string(&driver, "getPopupMessage", json!({})) {
+            return result;
+        }
         Ok(session(&driver)?
             .dialogs()
             .last_message
@@ -418,6 +645,9 @@ impl UiCore {
     /// Dialogs are answered when they open (see `setDialogAction`); this
     /// clears the recorded dialog.
     pub fn accept_alert(&self, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "acceptAlert", json!({})) {
+            return result;
+        }
         session(&driver)?.dialogs().last_message = None;
         Ok(())
     }
@@ -425,6 +655,9 @@ impl UiCore {
     /// Text typed into the next prompt dialogs. Call it before the action that
     /// opens the prompt.
     pub fn prompt_alert(&self, text: String, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "promptAlert", json!({ "text": text })) {
+            return result;
+        }
         let mut dialogs = session(&driver)?.dialogs();
         dialogs.action = DialogAction::Accept;
         dialogs.prompt_text = Some(text);
@@ -435,6 +668,9 @@ impl UiCore {
     /// Dialogs are answered when they open (see `setDialogAction`); this
     /// clears the recorded dialog.
     pub fn dismiss_alert(&self, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "dismissAlert", json!({})) {
+            return result;
+        }
         session(&driver)?.dialogs().last_message = None;
         Ok(())
     }
@@ -446,34 +682,56 @@ impl UiCore {
     }
 
     pub fn navigate_back(&self, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "navigateBack", json!({})) {
+            return result;
+        }
         block_on(session(&driver)?.page.go_back(None))
             .map(|_| ())
             .map_err(err)
     }
 
     pub fn navigate_forward(&self, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "navigateForward", json!({})) {
+            return result;
+        }
         block_on(session(&driver)?.page.go_forward(None))
             .map(|_| ())
             .map_err(err)
     }
 
     pub fn refresh(&self, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "refresh", json!({})) {
+            return result;
+        }
         block_on(session(&driver)?.page.reload(None))
             .map(|_| ())
             .map_err(err)
     }
 
     pub fn navigate_to_url(&self, page_url: String, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "navigateToUrl", json!({ "url": page_url })) {
+            return result;
+        }
         block_on(session(&driver)?.page.goto(&page_url, None))
             .map(|_| ())
             .map_err(err)
     }
 
     pub fn delete_all_cookies(&self, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "deleteAllCookies", json!({})) {
+            return result;
+        }
         block_on(session(&driver)?.context().clear_cookies(None)).map_err(err)
     }
 
     pub fn select_browser_tab(&self, tab_index: String, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "selectBrowserTab",
+            json!({ "tabIndex": tab_index }),
+        ) {
+            return result;
+        }
         let index = parse_int(&tab_index)?;
         let pages = session(&driver)?.context().pages();
         let page = usize::try_from(index)
@@ -491,6 +749,13 @@ impl UiCore {
         find_by: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "switchToFrame",
+            json!({ "identifier": element_identifier, "findBy": find_by }),
+        ) {
+            return result;
+        }
         let frame = first(&element_identifier, &find_by, &driver)?;
         let options = WaitForOptions::builder()
             .state(WaitForState::Attached)
@@ -503,6 +768,9 @@ impl UiCore {
     }
 
     pub fn scroll_down(&self, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "scrollDown", json!({})) {
+            return result;
+        }
         block_on(
             session(&driver)?
                 .page
@@ -512,6 +780,9 @@ impl UiCore {
     }
 
     pub fn scroll_up(&self, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "scrollUp", json!({})) {
+            return result;
+        }
         block_on(
             session(&driver)?
                 .page
@@ -523,6 +794,9 @@ impl UiCore {
     /// Submits the first form whose `action` attribute equals `action` and
     /// waits for the page it loads. Does nothing when no form matches.
     pub fn form_submit(&self, action: String, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "formSubmit", json!({ "action": action })) {
+            return result;
+        }
         let script = "action => { for (const form of document.querySelectorAll('form')) { if (form.getAttribute('action') === action) { form.submit(); return true; } } return false; }";
         let page = &session(&driver)?.page;
         block_on(async {
@@ -541,6 +815,9 @@ impl UiCore {
     /// Full-page PNG screenshot; `.png` is added when missing and missing
     /// folders are created.
     pub fn take_screenshot(&self, file_name: String, driver: SlimObject) -> Result<(), String> {
+        if let Some(remote) = remote(&driver) {
+            return remote.save_screenshot(&file_name);
+        }
         let path = if file_name.ends_with(".png") {
             PathBuf::from(&file_name)
         } else {
@@ -564,6 +841,13 @@ impl UiCore {
         time_out: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "waitForElementToBeDisplayed",
+            json!({ "identifier": element_identifier, "findBy": find_by, "timeOut": time_out }),
+        ) {
+            return result;
+        }
         let options = WaitForOptions::builder()
             .state(WaitForState::Visible)
             .timeout(seconds_to_ms(&time_out)?)
@@ -589,6 +873,13 @@ impl UiCore {
         time_out: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "waitForElementToBeEnabled",
+            json!({ "identifier": element_identifier, "findBy": find_by, "timeOut": time_out }),
+        ) {
+            return result;
+        }
         let element = first(&element_identifier, &find_by, &driver)?;
         let end = Instant::now() + Duration::from_millis(seconds_to_ms(&time_out)? as u64);
         while !block_on(element.is_enabled()).unwrap_or(false) && Instant::now() < end {
@@ -604,6 +895,13 @@ impl UiCore {
         time_out: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "waitForElementToDisappear",
+            json!({ "identifier": element_identifier, "findBy": find_by, "timeOut": time_out }),
+        ) {
+            return result;
+        }
         let options = WaitForOptions::builder()
             .state(WaitForState::Hidden)
             .timeout(seconds_to_ms(&time_out)?)
@@ -620,6 +918,18 @@ impl UiCore {
         time_out: String,
         driver: SlimObject,
     ) -> Result<String, String> {
+        if let Some(result) = remote_string(
+            &driver,
+            "waitForTextToBePresentInElement",
+            json!({
+                "identifier": element_identifier,
+                "findBy": find_by,
+                "text": text,
+                "timeOut": time_out
+            }),
+        ) {
+            return result;
+        }
         let element = first(&element_identifier, &find_by, &driver)?;
         let end = Instant::now() + Duration::from_millis(seconds_to_ms(&time_out)? as u64);
         while Instant::now() < end {
@@ -632,6 +942,9 @@ impl UiCore {
     }
 
     pub fn wait_for_page_load(&self, driver: SlimObject) -> Result<(), String> {
+        if let Some(result) = remote_unit(&driver, "waitForPageLoad", json!({})) {
+            return result;
+        }
         block_on(
             session(&driver)?
                 .page
@@ -649,6 +962,13 @@ impl UiCore {
         attribute_value: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "getTable",
+            json!({ "attributeName": attribute_name, "attributeValue": attribute_value }),
+        ) {
+            return result;
+        }
         let name = require_safe_css_attribute_name(&attribute_name)?;
         let selector = format!(
             "table[{name}=\"{}\"]",
@@ -660,6 +980,9 @@ impl UiCore {
     }
 
     pub fn get_table_row_count(&self) -> Result<String, String> {
+        if let Some(remote) = active_remote() {
+            return remote.call_string("getTableRowCount", json!({}));
+        }
         Ok(block_on(table()?.locator("tr").count())
             .map_err(err)?
             .to_string())
@@ -670,10 +993,19 @@ impl UiCore {
         row_index: i32,
         _driver: SlimObject,
     ) -> Result<usize, String> {
+        if let Some(remote) = active_remote() {
+            return remote
+                .call_string("getTableColumnCountInRow", json!({ "rowIndex": row_index }))?
+                .parse()
+                .map_err(|error| format!("Invalid count: {error}"));
+        }
         block_on(cells(&table()?.locator("tr").nth(row_index)).count()).map_err(err)
     }
 
     pub fn get_table_cell_value(&self, row: String, col: String) -> Result<String, String> {
+        if let Some(remote) = active_remote() {
+            return remote.call_string("getTableCellValue", json!({ "row": row, "col": col }));
+        }
         let cell = cells(&table()?.locator("tr").nth(parse_int(&row)?)).nth(parse_int(&col)?);
         block_on(cell.inner_text()).map_err(err)
     }
@@ -683,18 +1015,30 @@ impl UiCore {
         row_index: i32,
         separator: String,
     ) -> Result<String, String> {
+        if let Some(remote) = active_remote() {
+            return remote.call_string(
+                "getTableColumnValuesInRow",
+                json!({ "rowIndex": row_index, "separator": separator }),
+            );
+        }
         let texts = block_on(cells(&table()?.locator("tr").nth(row_index)).all_inner_texts())
             .map_err(err)?;
         Ok(texts.join(&separator))
     }
 
     pub fn get_header_values(&self, separator: String) -> Result<String, String> {
+        if let Some(remote) = active_remote() {
+            return remote.call_string("getHeaderValues", json!({ "separator": separator }));
+        }
         Ok(block_on(table()?.locator("th").all_inner_texts())
             .map_err(err)?
             .join(&separator))
     }
 
     pub fn get_table_contents(&self, separator: String) -> Result<String, String> {
+        if let Some(remote) = active_remote() {
+            return remote.call_string("getTableContents", json!({ "separator": separator }));
+        }
         let rows = table()?.locator("tr");
         block_on(async {
             let mut lines = Vec::new();
@@ -716,6 +1060,12 @@ impl UiCore {
         index: String,
         separator: String,
     ) -> Result<String, String> {
+        if let Some(remote) = active_remote() {
+            return remote.call_string(
+                "getTableColumnContents",
+                json!({ "index": index, "separator": separator }),
+            );
+        }
         let column = parse_int(&index)?;
         let rows = table()?.locator("tr");
         block_on(async {
@@ -737,6 +1087,17 @@ impl UiCore {
         element_identifier: String,
         find_by: String,
     ) -> Result<(), String> {
+        if let Some(remote) = active_remote() {
+            return remote.call_unit(
+                "clickElementInTableCell",
+                json!({
+                    "rowIndex": row_index,
+                    "columnIndex": column_index,
+                    "elementIdentifier": element_identifier,
+                    "findBy": find_by
+                }),
+            );
+        }
         let cell = cells(&table()?.locator("tr").nth(parse_int(&row_index)?))
             .nth(parse_int(&column_index)?);
         block_on(
@@ -753,6 +1114,12 @@ impl UiCore {
         column_index: String,
         value: String,
     ) -> Result<String, String> {
+        if let Some(remote) = active_remote() {
+            return remote.call_string(
+                "getTableRowIndexByCellValue",
+                json!({ "columnIndex": column_index, "value": value }),
+            );
+        }
         let column = parse_int(&column_index)?;
         let rows = table()?.locator("tr");
         block_on(async {
@@ -786,6 +1153,18 @@ impl UiCore {
         text: String,
         driver: SlimObject,
     ) -> Result<(), String> {
+        if let Some(result) = remote_unit(
+            &driver,
+            "sendKeysAt",
+            json!({
+                "identifier": element_identifier,
+                "findBy": find_by,
+                "position": position,
+                "text": text
+            }),
+        ) {
+            return result;
+        }
         block_on(
             locator(&element_identifier, &find_by, &driver)?
                 .nth(position)
