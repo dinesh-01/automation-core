@@ -34,15 +34,20 @@ impl RemoteDriver {
             "args": args,
         })
         .to_string();
-        let response = client
+        let mut request = client
             .post(&self.url)
             .header("Accept", "application/json")
             .header("Content-Type", "application/json")
-            .body(payload)
-            .send()
-            .map_err(|error| error.to_string())?;
+            .body(payload);
+        if let Some(host) = trusted_host(&self.url) {
+            request = request.header("Host", host);
+        }
+        let response = request.send().map_err(|error| error.to_string())?;
         if !response.status().is_success() {
-            return Err("The browser plugin bridge did not accept the step.".into());
+            return Err(format!(
+                "The browser plugin bridge did not accept the step (HTTP {}).",
+                response.status().as_u16()
+            ));
         }
         let body: Value =
             serde_json::from_str(&response.text().map_err(|error| error.to_string())?)
@@ -95,6 +100,26 @@ impl RemoteDriver {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         std::fs::write(path, bytes).map_err(|error| error.to_string())
+    }
+}
+
+fn trusted_host(bridge_url: &str) -> Option<String> {
+    let local = bridge_url.contains("127.0.0.1") || bridge_url.contains("localhost");
+    if !local {
+        return None;
+    }
+    let app_url = std::env::var("APP_URL").ok()?;
+    let host = app_url
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()?
+        .trim();
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_string())
     }
 }
 
