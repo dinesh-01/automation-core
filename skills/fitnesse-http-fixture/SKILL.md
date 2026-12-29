@@ -7,7 +7,7 @@ description: Author FitNesse Slim script tables for REST tests using utils.Http.
 ## When to use
 
 - REST calls and status/body checks.
-- Do **not** use for browser UI (use `fitnesse-ui-fixture`).
+- Do **not** put another fixture's steps in the Http table. When the same test also uses the browser, SSH, or any later fixture, add that fixture's own script table on the same page.
 
 ## Prerequisites
 

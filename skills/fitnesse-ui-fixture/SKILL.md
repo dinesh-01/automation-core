@@ -7,7 +7,7 @@ description: Author FitNesse Slim script tables for browser tests using utils.UI
 ## When to use
 
 - Browser flows: open URL, click, type, wait, assertions on page text/title.
-- Do **not** use for REST APIs (use `fitnesse-http-fixture`).
+- Do **not** put another fixture's steps in the UI table. When the same test also uses an API, SSH, or any later fixture, add that fixture's own script table on the same page.
 
 ## Prerequisites
 

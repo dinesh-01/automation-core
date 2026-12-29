@@ -1,6 +1,6 @@
 ---
 name: fitnesse-wiki-authoring
-description: Create FitNesse wiki pages, suites, and run links from test steps or natural language. Use with fitnesse-ui-fixture and fitnesse-http-fixture when the agent writes .wiki files under FitNesseRoot.
+description: Create FitNesse wiki pages, suites, and run links from test steps or natural language. Use with the fixture skills beside this one when the agent writes .wiki files under FitNesseRoot.
 ---
 # FitNesse wiki authoring (agent workflow)
 
@@ -50,10 +50,30 @@ Replace host/port if `FITNESSE_PORT` is overridden.
 
 ## NL / testcase steps → wiki workflow
 
-1. Classify each step: **UI** → `fitnesse-ui-fixture`; **API** → `fitnesse-http-fixture`.
+1. Classify each step against the matching fixture skill. Today that is **UI** → `fitnesse-ui-fixture` and **API** → `fitnesse-http-fixture`. A later skill, such as SSH, is used the same way.
 2. Pick suite folder under `FrontPage/` (create suite + `Suite.wiki` if new).
 3. Write `<TestName>.wiki` with properties header and script tables.
 4. Return **open** and **run** links to the user.
+
+## Several scripts on one test
+
+One test page can hold any number of script tables, from any combination of fixtures. FitNesse runs them in the order written, and the page shows every step.
+
+When a request mixes kinds of work, keep every table on the same test. Do not split it into two tests. Put each fixture in its own `!|Script|<Fixture>|` table, and keep the tables in the order the steps need.
+
+```
+!|Script|Http|
+|setBaseUrl;|https://api.example/items|
+|$body=|getResponse;|application/json|post|{"name":"Lamp"}|
+|check|getStatusCode;|201|
+
+!|Script|UI|
+|$driver=|initialize;|chrome|en-US|
+|launchBrowser;|https://shop.example/items|$driver|
+|closeBrowser;|$driver|
+```
+
+The same pattern applies when a later fixture is added. An SSH check after an API call is another `!|Script|...|` table on that test, not a second test.
 
 ## Front page table (optional)
 
