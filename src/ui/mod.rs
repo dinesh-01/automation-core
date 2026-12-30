@@ -79,6 +79,8 @@ fn active_remote() -> Option<RemoteDriver> {
     REMOTE.with(|remote| remote.borrow().clone())
 }
 
+pub(crate) use bridge::trusted_host;
+
 fn err(error: impl std::fmt::Display) -> String {
     error.to_string()
 }

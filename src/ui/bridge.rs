@@ -103,7 +103,7 @@ impl RemoteDriver {
     }
 }
 
-fn trusted_host(bridge_url: &str) -> Option<String> {
+pub(crate) fn trusted_host(bridge_url: &str) -> Option<String> {
     let local = bridge_url.contains("127.0.0.1") || bridge_url.contains("localhost");
     if !local {
         return None;

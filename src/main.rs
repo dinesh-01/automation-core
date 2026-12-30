@@ -18,6 +18,9 @@ fn main() -> anyhow::Result<()> {
 
 fn serve(args: Vec<String>) -> anyhow::Result<()> {
     let _log_guard = automation_core::log::init();
+    if let Some(debugger) = automation_core::debug::Debugger::from_env()? {
+        return debugger.serve(args);
+    }
     // FitNesse starts the server as `<COMMAND_PATTERN> [-s <seconds>] <port>`.
     let mut server = PortSlimServer::listen_from_args(args)?;
     automation_core::register_fixtures(&mut server);

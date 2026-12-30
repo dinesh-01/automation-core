@@ -2,6 +2,7 @@
 //! package, so wiki pages keep `|import|utils|` and `|Script|UI|`.
 
 pub mod common;
+pub mod debug;
 pub mod file_util;
 pub mod http;
 pub mod log;

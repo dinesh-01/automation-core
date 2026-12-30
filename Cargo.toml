@@ -28,6 +28,7 @@ rust_slim_macros = { path = "vendor/rust_slim_macros" }
 
 [dependencies]
 rust_slim = { version = "0.3.1", features = ["macros"] }
+slim_protocol = "0.3.1"
 playwright-rs = "0.22.0"
 tokio = { version = "1.54.2", features = ["rt-multi-thread"] }
 reqwest = { version = "0.13.5", features = ["blocking", "form"] }
