@@ -41,6 +41,8 @@ description: Author FitNesse Slim script tables for browser tests using utils.UI
 | Read text | `\|$var=\|getText;\|<identifier>\|<findBy>\|$driver\|` |
 | Assert title | `\|check\|getPageTitle;\|$driver\|<expected>\|` |
 | Wait visible | `\|waitForElementToBeDisplayed;\|<id>\|<findBy>\|<seconds>\|$driver\|` |
+| Wait gone | `\|waitForElementToDisappear;\|<id>\|<findBy>\|<seconds>\|$driver\|` |
+| Pause | `\|wait;\|<seconds>\|` |
 | Screenshot | `\|takeScreenshot;\|<fileName>\|$driver\|` |
 | Type into the n-th match | `\|sendKeys;\|<identifier>\|<findBy>\|<position>\|<text>\|$driver\|` |
 
