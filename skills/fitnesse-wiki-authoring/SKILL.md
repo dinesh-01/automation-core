@@ -50,7 +50,7 @@ Replace host/port if `FITNESSE_PORT` is overridden.
 
 ## NL / testcase steps → wiki workflow
 
-1. Classify each step against the matching fixture skill. Today that is **UI** → `fitnesse-ui-fixture` and **API** → `fitnesse-http-fixture`. A later skill, such as SSH, is used the same way.
+1. Classify each step against the matching fixture skill. Today that is **UI** → `fitnesse-ui-fixture`, **API** → `fitnesse-http-fixture`, and **JSON** → `fitnesse-json-fixture`. A later skill, such as SSH, is used the same way. JSON field checks belong in a Json table after the Http call, not in Common substring checks.
 2. Pick suite folder under `FrontPage/` (create suite + `Suite.wiki` if new).
 3. Write `<TestName>.wiki` with properties header and script tables.
 4. Return **open** and **run** links to the user.
@@ -66,6 +66,9 @@ When a request mixes kinds of work, keep every table on the same test. Do not sp
 |setBaseUrl;|https://api.example/items|
 |$body=|getResponse;|application/json|post|{"name":"Lamp"}|
 |check|getStatusCode;|201|
+
+!|Script|Json|
+|check|valueEquals;|$body|$.name|Lamp|
 
 !|Script|UI|
 |$driver=|initialize;|chrome|en-US|
@@ -87,6 +90,7 @@ The same pattern applies when a later fixture is added. An SSH check after an AP
 - [ ] Imports come from `SetUp` (`utils`); do not duplicate broken import tables on every page unless needed.
 - [ ] UI tests use `$driver=` and `closeBrowser`.
 - [ ] API tests use `setBaseUrl` + `getResponse` + `getStatusCode`.
+- [ ] JSON bodies are checked with `|Script|Json|` (`valueEquals`, `jsonContains`, `requirePaths`), not Common substring checks.
 - [ ] Symbol names (`$name=`) use letters only.
 - [ ] The suite can be run with `run-fitnesse.sh` or `run-fitnesse.sh FrontPage.<Suite>`.
 

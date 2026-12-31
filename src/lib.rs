@@ -5,6 +5,7 @@ pub mod common;
 pub mod debug;
 pub mod file_util;
 pub mod http;
+pub mod json;
 pub mod log;
 pub mod regex_util;
 pub mod runtime;
@@ -17,6 +18,7 @@ use rust_slim::SlimServer;
 pub fn register_fixtures<R: Read, W: Write>(server: &mut SlimServer<R, W>) {
     server.add_fixture::<ui::Ui>();
     server.add_fixture::<http::Http>();
+    server.add_fixture::<json::Json>();
     server.add_fixture::<common::Common>();
     server.add_fixture::<regex_util::Regex>();
     server.add_fixture::<file_util::FileUtil>();

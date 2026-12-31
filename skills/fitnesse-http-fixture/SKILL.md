@@ -7,7 +7,7 @@ description: Author FitNesse Slim script tables for REST tests using utils.Http.
 ## When to use
 
 - REST calls and status/body checks.
-- Do **not** put another fixture's steps in the Http table. When the same test also uses the browser, SSH, or any later fixture, add that fixture's own script table on the same page.
+- Do **not** put another fixture's steps in the Http table. When the same test also uses JSON checks, the browser, SSH, or any later fixture, add that fixture's own script table on the same page.
 
 ## Prerequisites
 
@@ -40,6 +40,17 @@ HTTPS certificates are not checked by default; `|setVerifyCertificates;|true|` t
 
 ## Assertions on body
 
+Use `utils.Json` for JSON responses. See `fitnesse-json-fixture`.
+
+```
+!|Script|Json|
+|check|isValidJson;|$body|true|
+|check|valueEquals;|$body|$.id|1|
+|check|jsonContains;|$body|{"id":1}|true|
+```
+
+Use `utils.Common` only when the body is plain text:
+
 ```
 !|Script|Common|
 |check|checkIfStringExistsIn;|<substring>|$body|true|
@@ -54,6 +65,9 @@ HTTPS certificates are not checked by default; `|setVerifyCertificates;|true|` t
 |setBaseUrl;|https://jsonplaceholder.typicode.com/posts/1|
 |$body=|getResponse;|application/json|get||
 |check|getStatusCode;|200|
+
+!|Script|Json|
+|check|valueEquals;|$body|$.id|1|
 ```
 
 **POST**
@@ -68,5 +82,5 @@ HTTPS certificates are not checked by default; `|setVerifyCertificates;|true|` t
 ## Authoring notes
 
 - `setBaseUrl` sets the URL used by the following `getResponse` calls, also in later tables.
-- The returned body has its line breaks removed (one line), so check for substrings such as `"id": 1`.
+- The returned body has its line breaks removed (one line). Pass that `$body` to `utils.Json` for field, type, and schema checks.
 - Use public demo APIs only in samples unless the project documents otherwise.

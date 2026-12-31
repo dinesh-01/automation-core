@@ -1,6 +1,6 @@
 [package]
 name = "automation-core"
-description = "FitNesse Slim fixtures (Playwright UI, HTTP, string and file helpers) written in Rust"
+description = "FitNesse Slim fixtures (Playwright UI, HTTP, JSON, string and file helpers) written in Rust"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
@@ -46,6 +46,8 @@ zip = "9.10.0"
 suppaftp = "13.1.0"
 encoding_rs = "0.8.44"
 serde_json = "1.0.157"
+serde_json_path = "0.7.2"
+jsonschema = { version = "0.68.0", default-features = false }
 
 [dev-dependencies]
 tempfile = "3.27.0"

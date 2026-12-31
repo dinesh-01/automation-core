@@ -1,7 +1,7 @@
 # automation-core
 
 Shared helper for the quant client project. It is the Rust Slim server and the
-fixtures that test pages call: browser automation, HTTP, and the smaller helpers.
+fixtures that test pages call: browser automation, HTTP, JSON, and the smaller helpers.
 A client project keeps its own wiki and starts this binary when a suite runs.
 
 The fixtures drive a browser with
@@ -16,6 +16,7 @@ Cargo.toml                 the automation-core package
 src/main.rs                Slim server started by FitNesse (COMMAND_PATTERN)
 src/ui/                    utils.UI       browser automation (Playwright)
 src/http.rs                utils.Http     REST calls
+src/json.rs                utils.Json     parse, read, validate and build JSON
 src/common.rs              utils.Common   string, date, random-data and hash helpers
 src/regex_util.rs          utils.Regex
 src/file_util.rs           utils.FileUtil file, zip and FTP helpers
@@ -25,7 +26,7 @@ vendor/                    rust_slim 0.3.1 with up-to-date dependencies (see bel
 ```
 
 All fixtures are registered under the `utils` package, so wiki pages use `|import|utils|` (done once in
-`FrontPage/SetUp.wiki`) and `|Script|UI|`, `|Script|Http|`, ... Slim method names are the Java-style
+`FrontPage/SetUp.wiki`) and `|Script|UI|`, `|Script|Http|`, `|Script|Json|`, ... Slim method names are the Java-style
 names (`getPageTitle`), which rust_slim maps to the Rust methods (`get_page_title`).
 
 The wiki and the FitNesse runner live in the client project, beside this folder:
@@ -80,6 +81,25 @@ cargo test
   `|promptAlert;|text|$driver|` for prompts. `isAlertPresent` / `getPopupMessage` report the last dialog.
 - Frames: Playwright selectors pierce frames; `switchToFrame` only checks that the frame exists.
 - WebKit cannot open `file://` pages, so `UiFixtureCoverage` uses Chrome; WebKit works with http(s) pages.
+
+## `utils.Json`
+
+```
+!|Script|Http|
+|setBaseUrl;|https://jsonplaceholder.typicode.com/posts/1|
+|$body=|getResponse;|application/json|get||
+|check|getStatusCode;|200|
+
+!|Script|Json|
+|check|isValidJson;|$body|true|
+|check|valueEquals;|$body|$.id|1|
+|check|jsonContains;|$body|{"id":1,"userId":1}|true|
+```
+
+- Paths are JSONPath: `$.id`, `$.user.name`, `$.items[0].price`, `$.items[*].sku`.
+- `jsonContains` allows extra fields. `jsonEquals` compares the whole document and ignores key order.
+- `matchesSchema` takes schema JSON or a path to a `.json` schema file.
+- `setValue` parses numbers, booleans, objects and arrays; `setString` always stores a string.
 
 ## Differences from the Java fixtures
 
