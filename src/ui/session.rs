@@ -7,6 +7,7 @@ use playwright_rs::{
 use crate::runtime::block_on;
 
 pub const TIMEOUT_MS: f64 = 12_000.0;
+pub const NAVIGATION_TIMEOUT_MS: f64 = 30_000.0;
 
 /// What happens to a JavaScript dialog (alert, confirm, prompt) as soon as it
 /// opens. Playwright freezes the page until a dialog is answered, so the
@@ -73,6 +74,9 @@ impl Session {
                 .await
                 .map_err(|e| e.to_string())?;
             context.set_default_timeout(TIMEOUT_MS).await;
+            context
+                .set_default_navigation_timeout(NAVIGATION_TIMEOUT_MS)
+                .await;
             let page = context.new_page().await.map_err(|e| e.to_string())?;
 
             let dialogs = Arc::new(Mutex::new(DialogState {

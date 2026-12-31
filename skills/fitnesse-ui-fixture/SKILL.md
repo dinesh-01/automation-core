@@ -79,6 +79,7 @@ Playwright answers a dialog the moment it opens, so choose the answer **before**
 ## Authoring notes
 
 - Prefer stable `id` or `cssselector` over long xpath when possible.
+- Opening, reloading, or clicking through to a page waits until the network is idle.
 - Always `closeBrowser` in the test (or suite teardown) to free Playwright.
 - Symbol names must be letters only: `$driver`, `$message` work; `$user1` or `$auth_token` do not.
 - Fixtures are Rust in the separate `automation-core` helper. After changing them, restart FitNesse with

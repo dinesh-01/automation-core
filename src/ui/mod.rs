@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use playwright_rs::{
-    Locator, ScreenshotOptions, SelectOption, WaitForOptions, WaitForState, WaitUntil,
+    GotoOptions, Locator, ScreenshotOptions, SelectOption, WaitForOptions, WaitForState, WaitUntil,
 };
 use rust_slim::{
     ClassPath, Constructor, ConstructorError, ExecuteMethodError, FromSlimValue, IntoSlimValue,
@@ -83,6 +83,19 @@ pub(crate) use bridge::trusted_host;
 
 fn err(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+fn idle() -> GotoOptions {
+    GotoOptions::new().wait_until(WaitUntil::NetworkIdle)
+}
+
+fn wait_until_idle(driver: &SlimObject) -> Result<(), String> {
+    block_on(
+        session(driver)?
+            .page
+            .wait_for_load_state(Some(WaitUntil::NetworkIdle)),
+    )
+    .map_err(err)
 }
 
 fn locator(identifier: &str, find_by: &str, driver: &SlimObject) -> Result<Locator, String> {
@@ -166,7 +179,7 @@ impl UiCore {
             return result;
         }
         let page = &session(&driver)?.page;
-        block_on(page.goto(&url, None)).map(|_| ()).map_err(err)
+        block_on(page.goto(&url, idle())).map(|_| ()).map_err(err)
     }
 
     pub fn close_browser(&self, driver: SlimObject) {
@@ -204,7 +217,8 @@ impl UiCore {
         ) {
             return result;
         }
-        block_on(first(&element_identifier, &find_by, &driver)?.click(None)).map_err(err)
+        block_on(first(&element_identifier, &find_by, &driver)?.click(None)).map_err(err)?;
+        wait_until_idle(&driver)
     }
 
     pub fn click_all(
@@ -225,8 +239,9 @@ impl UiCore {
             for i in 0..all.count().await.map_err(err)? {
                 all.nth(i as i32).click(None).await.map_err(err)?;
             }
-            Ok(())
-        })
+            Ok::<(), String>(())
+        })?;
+        wait_until_idle(&driver)
     }
 
     pub fn click_by_index(
@@ -248,7 +263,8 @@ impl UiCore {
                 .nth(index)
                 .click(None),
         )
-        .map_err(err)
+        .map_err(err)?;
+        wait_until_idle(&driver)
     }
 
     pub fn mouse_hover(
@@ -284,7 +300,8 @@ impl UiCore {
         block_on(async {
             element.hover(None).await.map_err(err)?;
             element.click(None).await.map_err(err)
-        })
+        })?;
+        wait_until_idle(&driver)
     }
 
     /// Fills the first matching element. The 5-argument form with a position
@@ -687,7 +704,7 @@ impl UiCore {
         if let Some(result) = remote_unit(&driver, "navigateBack", json!({})) {
             return result;
         }
-        block_on(session(&driver)?.page.go_back(None))
+        block_on(session(&driver)?.page.go_back(idle()))
             .map(|_| ())
             .map_err(err)
     }
@@ -696,7 +713,7 @@ impl UiCore {
         if let Some(result) = remote_unit(&driver, "navigateForward", json!({})) {
             return result;
         }
-        block_on(session(&driver)?.page.go_forward(None))
+        block_on(session(&driver)?.page.go_forward(idle()))
             .map(|_| ())
             .map_err(err)
     }
@@ -705,7 +722,7 @@ impl UiCore {
         if let Some(result) = remote_unit(&driver, "refresh", json!({})) {
             return result;
         }
-        block_on(session(&driver)?.page.reload(None))
+        block_on(session(&driver)?.page.reload(idle()))
             .map(|_| ())
             .map_err(err)
     }
@@ -714,7 +731,7 @@ impl UiCore {
         if let Some(result) = remote_unit(&driver, "navigateToUrl", json!({ "url": page_url })) {
             return result;
         }
-        block_on(session(&driver)?.page.goto(&page_url, None))
+        block_on(session(&driver)?.page.goto(&page_url, idle()))
             .map(|_| ())
             .map_err(err)
     }
@@ -803,12 +820,15 @@ impl UiCore {
         let page = &session(&driver)?.page;
         block_on(async {
             let loaded = page
-                .expect_event("load", Some(session::TIMEOUT_MS))
+                .expect_event("load", Some(session::NAVIGATION_TIMEOUT_MS))
                 .await
                 .map_err(err)?;
             let submitted: bool = page.evaluate(script, action).await.map_err(err)?;
             if submitted {
                 loaded.wait().await.map_err(err)?;
+                page.wait_for_load_state(Some(WaitUntil::NetworkIdle))
+                    .await
+                    .map_err(err)?;
             }
             Ok(())
         })
@@ -950,7 +970,7 @@ impl UiCore {
         block_on(
             session(&driver)?
                 .page
-                .wait_for_load_state(Some(WaitUntil::Load)),
+                .wait_for_load_state(Some(WaitUntil::NetworkIdle)),
         )
         .map_err(err)
     }
@@ -1107,7 +1127,9 @@ impl UiCore {
                 .first()
                 .click(None),
         )
-        .map_err(err)
+        .map_err(err)?;
+        let page = table()?.page().map_err(err)?;
+        block_on(page.wait_for_load_state(Some(WaitUntil::NetworkIdle))).map_err(err)
     }
 
     /// Index of the first row whose cell in `column_index` equals `value`, or "-1".
