@@ -2,12 +2,16 @@ use rust_slim::PortSlimServer;
 
 const USAGE: &str = "usage:
   automation-core [-s <seconds>] <port>          Slim server (started by FitNesse)
-  automation-core install-browsers [<browser>...] install Playwright browsers, e.g. firefox webkit";
+  automation-core interactive                    runs single steps on request\n  automation-core install-browsers [<browser>...] install Playwright browsers, e.g. firefox webkit";
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("install-browsers") => install_browsers(&args[1..]),
+        Some("interactive") => {
+            let _log_guard = automation_core::log::init();
+            automation_core::debug::serve_interactive()
+        }
         Some("-h" | "--help") | None => {
             println!("{USAGE}");
             Ok(())

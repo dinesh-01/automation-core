@@ -17,6 +17,9 @@ use slim_protocol::{
     FromSlimReader, Instruction, InstructionResultValue, SlimConnection, SlimValue, ToSlimString,
 };
 
+mod interactive;
+pub use interactive::serve as serve_interactive;
+
 const CONTROL_TAGS: [&str; 4] = [
     "ABORT_SLIM_TEST:",
     "ABORT_SLIM_SUITE:",
@@ -117,14 +120,7 @@ fn run(
     calls: Vec<PlannedCall>,
     controller: impl Controller,
 ) -> anyhow::Result<()> {
-    let (inner_reader, to_inner) = io::pipe()?;
-    let (from_inner, inner_writer) = io::pipe()?;
-    let inner = std::thread::spawn(move || {
-        let mut server = SlimServer::with_options(inner_reader, inner_writer, options);
-        crate::register_fixtures(&mut server);
-        server.run().map_err(|error| error.to_string())
-    });
-    let mut fixtures = SlimConnection::new(from_inner, to_inner)?;
+    let (mut fixtures, inner) = start_fixtures(options)?;
     let mut session = Session {
         calls,
         next: 0,
@@ -162,6 +158,20 @@ fn run(
         .join()
         .map_err(|_| anyhow!("the Slim server panicked"))?
         .map_err(|error| anyhow!(error))
+}
+
+type Fixtures = SlimConnection<io::PipeReader, io::PipeWriter>;
+type FixtureThread = std::thread::JoinHandle<Result<(), String>>;
+
+fn start_fixtures(options: SlimServerOptions) -> anyhow::Result<(Fixtures, FixtureThread)> {
+    let (inner_reader, to_inner) = io::pipe()?;
+    let (from_inner, inner_writer) = io::pipe()?;
+    let inner = std::thread::spawn(move || {
+        let mut server = SlimServer::with_options(inner_reader, inner_writer, options);
+        crate::register_fixtures(&mut server);
+        server.run().map_err(|error| error.to_string())
+    });
+    Ok((SlimConnection::new(from_inner, to_inner)?, inner))
 }
 
 fn parse<T: FromSlimReader>(payload: &str) -> anyhow::Result<T> {
@@ -453,6 +463,17 @@ impl PlannedCall {
     }
 }
 
+impl Outcome {
+    fn to_json(&self) -> Value {
+        json!({
+            "step": self.step,
+            "passed": self.passed,
+            "detail": self.detail,
+            "failure": self.failure,
+        })
+    }
+}
+
 struct HttpController {
     client: reqwest::blocking::Client,
     url: String,
@@ -495,15 +516,7 @@ impl HttpController {
 
 impl Controller for HttpController {
     fn report(&mut self, outcome: Option<&Outcome>) -> anyhow::Result<Reply> {
-        let body = match outcome {
-            Some(outcome) => json!({
-                "step": outcome.step,
-                "passed": outcome.passed,
-                "detail": outcome.detail,
-                "failure": outcome.failure,
-            }),
-            None => json!({}),
-        };
+        let body = outcome.map_or_else(|| json!({}), Outcome::to_json);
         let reply = self.post("steps", body)?;
         Ok(match reply["action"].as_str() {
             Some("continue") => Reply::Continue,
